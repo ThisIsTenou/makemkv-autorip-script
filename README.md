@@ -27,6 +27,22 @@ Then, just run the wrapper and you're good to go: `bash wrapper.sh`
 
 Happy ripping!
 
+# Audio CDs
+Audio CDs are detected automatically and ripped to FLAC with [abcde](https://abcde.einval.com/) instead of MakeMKV.
+Metadata (artist, album, track names, year, genre) is looked up on MusicBrainz, falling back to gnudb (CDDB). If `glyrc` is installed, cover art is downloaded and embedded too.
+
+Files land in `musicdir` (default `<outputdir>/music`) as `Artist/Album/01 - Track.flac`, with compilations under `Various Artists/`.
+Discs with no metadata match go to `Unknown Artist/Unknown Album <date>/`, so they don't overwrite each other.
+Enhanced CDs (audio + data) are treated as audio CDs; DVDs, Blu-rays and data CDs still go to MakeMKV.
+
+**Required packages:**
+```
+apt install abcde cdparanoia flac cd-discid wget libmusicbrainz-discid-perl libwebservice-musicbrainz-perl
+apt install glyrc imagemagick   # optional, for cover art
+```
+
+To rip a single audio CD by hand: `bash audiorip.sh /dev/sr0`.
+
 # Web Status Dashboard
 The wrapper starts a live status dashboard at `http://<hostname>:<webport>` (default port 8080), configurable via `webport` in `settings.cfg`.
 

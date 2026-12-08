@@ -24,6 +24,17 @@ if [ ! $? ]; then
         exit 1
 fi
 
+# Audio CDs can't be ripped by MakeMKV; hand them off to the FLAC ripper.
+# cdparanoia only succeeds when the TOC has audio tracks, so DVDs, Blu-rays and
+# data CDs fall through to MakeMKV. Enhanced CDs (audio + data) count as audio.
+if command -v cdparanoia >/dev/null 2>&1; then
+	if cdparanoia -Q -d "$SOURCEDRIVE" 2>&1 | grep -qE '^ +[0-9]+\. '; then
+		exec /bin/bash "$SCRIPTROOT/audiorip.sh" "$SOURCEDRIVE"
+	fi
+else
+	echo "[WARN] $SOURCEDRIVE: cdparanoia not installed, audio CD detection disabled"
+fi
+
 # Construct the arguments for later use
 if [[ $OUTPUTDIR == ""\~*"" ]]; then
 	if [[ $OUTPUTDIR == ""\~/*"" ]]; then
