@@ -129,10 +129,11 @@ def get_status_data():
         except Exception:
             continue
 
-        if data.get("status") == "ripping" and data.get("kind") == "audio":
-            # audiorip.sh writes its progress straight into the status file
+        if data.get("status") == "ripping" and data.get("kind") in ("audio", "data"):
+            # audiorip.sh / datarip.sh write their progress straight into the status file
             active.append({
-                "kind": "audio",
+                "kind": data.get("kind"),
+                "subtitle": data.get("subtitle"),
                 "drive": data.get("drive"),
                 "title": data.get("title"),
                 "start_time": data.get("start_time"),
@@ -243,6 +244,7 @@ DASHBOARD_HTML = """\
   tr:last-child td { border-bottom: none; }
   .badge { display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 0.75rem; font-weight: 600; }
   .badge.complete { background: #1a4731; color: #3fb950; }
+  .badge.incomplete { background: #3d2e00; color: #d29922; }
   .badge.failed { background: #3d1a1a; color: #f85149; }
   #footer { font-size: 0.75rem; color: #484f58; margin-top: 24px; display: flex; gap: 16px; }
   #conn-status { color: #f0883e; }
@@ -293,10 +295,14 @@ DASHBOARD_HTML = """\
         <div class="card-title" x-text="r.title || 'Unknown'"></div>
         <button class="btn-eject" x-show="r.drive" @click="pendingEject = r.drive">Eject</button>
       </div>
-      <div class="card-drive" x-text="(r.drive || '') + (r.kind === 'audio' ? ' \u00b7 Audio CD \u2192 FLAC' : '')"></div>
+      <div class="card-drive" x-text="(r.drive || '') + (r.subtitle ? ' \u00b7 ' + r.subtitle : '')"></div>
       <div class="title-counter" x-show="r.title_current != null" x-text="titleCounter(r)"></div>
-      <div class="progress-label"><span x-text="r.kind === 'audio' ? 'Track progress' : 'Title progress'"></span><span x-text="fmtPct(r.title_pct)"></span></div>
-      <div class="progress-bar-bg"><div class="progress-bar-fill" :style="'width:' + clamp(r.title_pct) + '%'"></div></div>
+      <template x-if="r.kind !== 'data'">
+        <div>
+          <div class="progress-label"><span x-text="r.kind === 'audio' ? 'Track progress' : 'Title progress'"></span><span x-text="fmtPct(r.title_pct)"></span></div>
+          <div class="progress-bar-bg"><div class="progress-bar-fill" :style="'width:' + clamp(r.title_pct) + '%'"></div></div>
+        </div>
+      </template>
       <div class="progress-label"><span>Overall progress</span><span x-text="fmtPct(r.overall_pct)"></span></div>
       <div class="progress-bar-bg"><div class="progress-bar-fill overall" :style="'width:' + clamp(r.overall_pct) + '%'"></div></div>
       <template x-if="r.current_op">
@@ -323,7 +329,8 @@ DASHBOARD_HTML = """\
         <td x-text="fmtDur(r.duration_seconds)"></td>
         <td>
           <span class="badge complete" x-show="r.status === 'complete'">Complete</span>
-          <span class="badge failed" x-show="r.status !== 'complete'">Failed</span>
+          <span class="badge incomplete" x-show="r.status === 'incomplete'">Incomplete</span>
+          <span class="badge failed" x-show="r.status !== 'complete' && r.status !== 'incomplete'">Failed</span>
         </td>
       </tr>
     </template>

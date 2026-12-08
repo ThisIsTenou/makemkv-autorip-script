@@ -6,18 +6,7 @@
 SOURCEDRIVE="$1"
 SCRIPTROOT="$(dirname "$(realpath "$0")")"
 
-setting() {
-	awk -v k="$1" '$0 ~ "^"k"[ \t]*=" ' "$SCRIPTROOT/settings.cfg" | head -1 | cut -d '=' -f2- | cut -f1 -d"#" | xargs
-}
-expand_home() {
-	local p="$1" home
-	home="$(eval echo ~"${SUDO_USER:-$USER}")"
-	case "$p" in
-		"~") p="$home" ;;
-		"~/"*) p="$home/${p:2}" ;;
-	esac
-	echo "${p%/}"
-}
+. "$SCRIPTROOT/common.sh"
 
 OUTPUTDIR="$(expand_home "$(setting outputdir)")"
 MUSICDIR="$(expand_home "$(setting musicdir)")"
@@ -114,7 +103,7 @@ python3 - "$STATUSFILE" "$SOURCEDRIVE" "$(date -Iseconds)" "$LOGNAME" <<'PYEOF'
 import json, sys
 statusfile, drive, start, log = sys.argv[1:5]
 with open(statusfile, "w") as f:
-    json.dump({"kind": "audio", "drive": drive, "title": "Audio CD", "start_time": start,
+    json.dump({"kind": "audio", "drive": drive, "title": "Audio CD", "subtitle": "Audio CD → FLAC", "start_time": start,
                "status": "ripping", "log_file": log, "progress_file": ""}, f)
 PYEOF
 

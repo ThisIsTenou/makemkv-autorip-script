@@ -45,6 +45,23 @@ Set `audiorip=false` in `settings.cfg` to turn this off (audio CDs are then just
 
 To rip a single audio CD by hand: `bash audiorip.sh /dev/sr0`.
 
+# Data Discs
+CDs, DVDs and Blu-rays without a video or audio structure (software, backups, photo discs, VCDs, which MakeMKV can't rip) are detected and handled according to `datarip`:
+
+* `iso` (default): a disc image in `datadir` (default `<outputdir>/data`), made with the tool picked by `dataripper`:
+  * `ddrescue` copies the readable areas first, then retries bad sectors `ddrescueretries` times. If sectors still can't be read, the rip is marked **Incomplete** and the `.mapfile` is kept next to the ISO, so you can re-run `ddrescue -b 2048 -r3 /dev/srX <iso> <mapfile>` later to retry just the missing parts.
+  * `dd` reads straight through, writing zeros for unreadable sectors (counted and reported, but not retried).
+  * `auto` uses ddrescue when installed, dd otherwise.
+* `files`: copies the files out. The disc has to be mountable: an existing mount, `udisksctl` (udisks2), or running as root.
+* `eject`: just ejects.
+
+**How discs are classified:** udev reports the media type and audio track count. For non-audio discs, the filesystem is listed without mounting (`isoinfo` for ISO9660, `7z` for the UDF used by Blu-rays) and checked for `VIDEO_TS`, `BDMV` or `HVDVD_TS`. If neither tool is installed, the disc goes to MakeMKV, and if MakeMKV finds no titles it's treated as data. You can run `bash detect_disc.sh /dev/sr0` to see what a disc is detected as.
+
+**Packages:**
+```
+apt install gddrescue genisoimage p7zip-full   # ddrescue + reliable detection (all optional)
+```
+
 # Web Status Dashboard
 The wrapper starts a live status dashboard at `http://<hostname>:<webport>` (default port 8080), configurable via `webport` in `settings.cfg`.
 
