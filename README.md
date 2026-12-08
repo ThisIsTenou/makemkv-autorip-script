@@ -33,7 +33,7 @@ Metadata (artist, album, track names, year, genre) is looked up on MusicBrainz, 
 
 Files land in `musicdir` (default `<outputdir>/music`) as `Artist/Album/01 - Track.flac`, with compilations under `Various Artists/`.
 Discs with no metadata match go to `Unknown Artist/Unknown Album <date>/`, so they don't overwrite each other.
-Enhanced CDs (audio + data) are treated as audio CDs; DVDs, Blu-rays and data CDs still go to MakeMKV.
+Audio CDs are detected from udev's disc info (falling back to `cdparanoia -Q`), so detection works even before the audio tools are installed. Enhanced CDs (audio + data) are treated as audio CDs; DVDs, Blu-rays and data CDs still go to MakeMKV.
 
 **Required packages:**
 ```

@@ -25,21 +25,34 @@ if [ ! $? ]; then
 fi
 
 # Audio CDs can't be ripped by MakeMKV; hand them off to the FLAC ripper.
-# cdparanoia only succeeds when the TOC has audio tracks, so DVDs, Blu-rays and
-# data CDs fall through to MakeMKV. Enhanced CDs (audio + data) count as audio.
-if command -v cdparanoia >/dev/null 2>&1; then
-	if cdparanoia -Q -d "$SOURCEDRIVE" 2>&1 | grep -qE '^ +[0-9]+\. '; then
-		AUDIORIP="$(awk '/^audiorip/' "$SCRIPTROOT/settings.cfg" | cut -d '=' -f2 | cut -f1 -d"#" | xargs)"
-		if [ "$AUDIORIP" = "false" ]; then
-			# MakeMKV can't read audio CDs, so don't hand it over; just eject.
-			echo "[INFO] $SOURCEDRIVE: Audio CD detected but audiorip=false in settings.cfg, ejecting"
-			eject "$SOURCEDRIVE"
-			exit 0
-		fi
-		exec /bin/bash "$SCRIPTROOT/audiorip.sh" "$SOURCEDRIVE"
+# A disc counts as audio if it has audio tracks in its TOC; DVDs, Blu-rays and
+# data CDs have none and fall through to MakeMKV. Enhanced CDs (audio + data)
+# count as audio. udev's cdrom_id reports this without extra tools; cdparanoia
+# is the fallback when udev has no media info.
+is_audio_cd() {
+	local props
+	props="$(udevadm info --query=property --name="$SOURCEDRIVE" 2>/dev/null)"
+	if grep -q '^ID_CDROM_MEDIA=1' <<< "$props"; then
+		grep -qE '^ID_CDROM_MEDIA_(DVD|BD|HDDVD)' <<< "$props" && return 1
+		grep -qE '^ID_CDROM_MEDIA_TRACK_COUNT_AUDIO=[1-9]' <<< "$props"
+		return
 	fi
-else
-	echo "[WARN] $SOURCEDRIVE: cdparanoia not installed, audio CD detection disabled"
+	if command -v cdparanoia >/dev/null 2>&1; then
+		cdparanoia -Q -d "$SOURCEDRIVE" 2>&1 | grep -qE '^ +[0-9]+\. '
+		return
+	fi
+	echo "[WARN] $SOURCEDRIVE: can't tell whether this is an audio CD (no udev media info, cdparanoia not installed)" >&2
+	return 1
+}
+if is_audio_cd; then
+	AUDIORIP="$(awk '/^audiorip/' "$SCRIPTROOT/settings.cfg" | cut -d '=' -f2 | cut -f1 -d"#" | xargs)"
+	if [ "$AUDIORIP" = "false" ]; then
+		# MakeMKV can't read audio CDs, so don't hand it over; just eject.
+		echo "[INFO] $SOURCEDRIVE: Audio CD detected but audiorip=false in settings.cfg, ejecting"
+		eject "$SOURCEDRIVE"
+		exit 0
+	fi
+	exec /bin/bash "$SCRIPTROOT/audiorip.sh" "$SOURCEDRIVE"
 fi
 
 # Construct the arguments for later use
