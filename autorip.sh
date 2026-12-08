@@ -29,6 +29,13 @@ fi
 # data CDs fall through to MakeMKV. Enhanced CDs (audio + data) count as audio.
 if command -v cdparanoia >/dev/null 2>&1; then
 	if cdparanoia -Q -d "$SOURCEDRIVE" 2>&1 | grep -qE '^ +[0-9]+\. '; then
+		AUDIORIP="$(awk '/^audiorip/' "$SCRIPTROOT/settings.cfg" | cut -d '=' -f2 | cut -f1 -d"#" | xargs)"
+		if [ "$AUDIORIP" = "false" ]; then
+			# MakeMKV can't read audio CDs, so don't hand it over; just eject.
+			echo "[INFO] $SOURCEDRIVE: Audio CD detected but audiorip=false in settings.cfg, ejecting"
+			eject "$SOURCEDRIVE"
+			exit 0
+		fi
 		exec /bin/bash "$SCRIPTROOT/audiorip.sh" "$SOURCEDRIVE"
 	fi
 else

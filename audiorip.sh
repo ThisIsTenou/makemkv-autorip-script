@@ -30,13 +30,20 @@ if [ -z "$SOURCEDRIVE" ]; then
 	echo "[ERROR] Source Drive is not defined. Usage: ./audiorip.sh [DRIVE]"
 	exit 1
 fi
+MISSING=()
 for dep in abcde cdparanoia flac metaflac cd-discid wget python3; do
-	if ! command -v "$dep" >/dev/null 2>&1; then
-		echo "[ERROR] $SOURCEDRIVE: '$dep' is required for audio CD ripping but is not installed."
-		eject "$SOURCEDRIVE"
-		exit 1
-	fi
+	command -v "$dep" >/dev/null 2>&1 || MISSING+=("$dep")
 done
+if [ ${#MISSING[@]} -gt 0 ]; then
+	MSG="Audio CD in ${SOURCEDRIVE} not ripped: missing ${MISSING[*]}. Install them (see README) or set audiorip=false in settings.cfg."
+	echo "[ERROR] $SOURCEDRIVE: $MSG"
+	if [ -n "$SLACKWEBHOOK" ]; then
+		curl -s -o /dev/null -X POST -H 'Content-type: application/json' \
+			--data "{\"text\":\":x: ${MSG}\"}" "$SLACKWEBHOOK"
+	fi
+	eject "$SOURCEDRIVE"
+	exit 1
+fi
 if [ ! -d "$OUTPUTDIR" ]; then
 	echo "[ERROR]: The output directory specified in settings.cfg is invalid!"
 	exit 1

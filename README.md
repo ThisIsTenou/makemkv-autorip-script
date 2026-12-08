@@ -41,6 +41,8 @@ apt install abcde cdparanoia flac cd-discid wget libmusicbrainz-discid-perl libw
 apt install glyrc imagemagick   # optional, for cover art
 ```
 
+Set `audiorip=false` in `settings.cfg` to turn this off (audio CDs are then just ejected). If abcde or another required tool is missing, the disc is ejected with an error naming what to install.
+
 To rip a single audio CD by hand: `bash audiorip.sh /dev/sr0`.
 
 # Web Status Dashboard
