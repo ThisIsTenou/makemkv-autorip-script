@@ -33,6 +33,8 @@ Metadata (artist, album, track names, year, genre) is looked up on MusicBrainz, 
 
 Files land in `musicdir` (default `<outputdir>/music`) as `Artist/Album/01 - Track.flac`, with compilations under `Various Artists/`.
 Discs with no metadata match go to `Unknown Artist/Unknown Album <date>/`, so they don't overwrite each other.
+Some CDs hide a track in the pregap before track 1 ("hidden track one audio"), which you can only reach by rewinding from the start of track 1. abcde doesn't rip it, so when track 1 starts more than a second into the disc, the pregap is ripped separately. If it isn't silent, it's saved as `00 - Hidden Track.flac` with the album's tags and cover art, and added to the playlist. Set `htoa=false` to skip this. Some drives can't read the pregap; they just log a warning.
+
 Audio CDs are detected from udev's disc info (falling back to `cdparanoia -Q`), so detection works even before the audio tools are installed. Enhanced CDs (audio + data) are treated as audio CDs; DVDs, Blu-rays and data CDs still go to MakeMKV.
 
 **Required packages:**

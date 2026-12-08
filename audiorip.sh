@@ -54,6 +54,11 @@ mkdir -p "$WORKDIR"
 # tracks on Enhanced CDs are excluded). Used for progress reporting.
 TOC=$(cdparanoia -Q -d "$SOURCEDRIVE" 2>&1 | awk '/^ +[0-9]+\. /{sub(/\./,"",$1); printf "%s:%s,", $1, $2}')
 TOC="${TOC%,}"
+# Sector where track 1 starts. Audio before it (the pregap) is where "hidden
+# track one audio" lives; abcde never rips it, so we do that separately.
+PREGAP=$(cdparanoia -Q -d "$SOURCEDRIVE" 2>&1 | awk '/^ +1\. /{print $4; exit}')
+[[ "$PREGAP" =~ ^[0-9]+$ ]] || PREGAP=0
+DISCID=$(cd-discid "$SOURCEDRIVE" 2>/dev/null | cut -d' ' -f1)
 
 ACTIONS="cddb,read,encode,tag,move,playlist,clean"
 if command -v glyrc >/dev/null 2>&1; then
@@ -114,7 +119,57 @@ if [ -n "$SLACKWEBHOOK" ]; then
 		"$SLACKWEBHOOK"
 fi
 
-abcde -N -c "$ABCDECONF" -d "$SOURCEDRIVE" > "$LOGFILE" 2>&1 &
+# Hidden track one audio: rip the pregap before abcde takes the drive. Pregaps
+# under a second are just the usual gap and never hold a hidden track.
+HTOAWAV=""
+HTOA="$(setting htoa)"
+if [ "$HTOA" != "false" ] && [ "$PREGAP" -ge 75 ]; then
+	echo "[INFO] $SOURCEDRIVE: Track 1 starts at sector $PREGAP, checking pregap for a hidden track"
+	status_set "$STATUSFILE" current_op "Reading hidden track (pregap)"
+	# Span "0" is the pregap: track 0 runs from sector 0 up to the start of track 1.
+	if cdparanoia -d "$SOURCEDRIVE" -- 0 "$WORKDIR/htoa.wav" >> "$LOGFILE" 2>&1; then
+		# Expected size is the pregap plus a 44-byte WAV header; anything much
+		# bigger means this cdparanoia read something other than the pregap.
+		EXPECTED=$(( PREGAP * 2352 + 44 ))
+		ACTUAL=$(stat -c %s "$WORKDIR/htoa.wav" 2>/dev/null || echo 0)
+		PEAK=$(python3 - "$WORKDIR/htoa.wav" <<'PYEOF'
+import array, sys, wave
+try:
+    w = wave.open(sys.argv[1])
+    peak = 0
+    while True:
+        frames = w.readframes(75 * 60)
+        if not frames:
+            break
+        a = array.array("h", frames)
+        if sys.byteorder == "big":
+            a.byteswap()
+        peak = max(peak, max(abs(x) for x in a))
+    print(peak)
+except Exception:
+    print(-1)
+PYEOF
+)
+		if [ "$ACTUAL" -gt $(( EXPECTED + 2352 * 75 )) ]; then
+			echo "[WARN] $SOURCEDRIVE: pregap read returned $ACTUAL bytes (expected ~$EXPECTED), skipping hidden track"
+		elif [ "$PEAK" -lt 0 ]; then
+			echo "[WARN] $SOURCEDRIVE: couldn't read the pregap WAV, skipping hidden track"
+		elif [ "$PEAK" -le 32 ]; then
+			# -60 dBFS or quieter: silence (or near enough), not a hidden track.
+			echo "[INFO] $SOURCEDRIVE: pregap is silent, no hidden track"
+		else
+			HTOAWAV="$WORKDIR/htoa.wav"
+			echo "[INFO] $SOURCEDRIVE: Found hidden track ($(( PREGAP / 75 ))s in the pregap)"
+		fi
+	else
+		echo "[WARN] $SOURCEDRIVE: drive couldn't read the pregap, skipping hidden track (see $LOGFILE)"
+	fi
+	[ -z "$HTOAWAV" ] && rm -f "$WORKDIR/htoa.wav"
+fi
+MARKER="$WORKDIR/.started"
+touch "$MARKER"
+
+abcde -N -c "$ABCDECONF" -d "$SOURCEDRIVE" >> "$LOGFILE" 2>&1 &
 ABCDEPID=$!
 
 # Background monitor: turns abcde's resume/status file into dashboard progress.
@@ -212,6 +267,44 @@ else
 	[ -n "$ERRORS" ] && printf '\n--- abcde errors ---\n%s\n' "$ERRORS" >> "$LOGFILE"
 fi
 
+# Encode the hidden track next to abcde's track 1, copying its album tags and
+# cover art. Track 1 is found by the CDDB disc ID abcde writes into each file,
+# so a rip on another drive at the same time can't be mistaken for it.
+HTOAFILE=""
+if [ "$STATUS" = "complete" ] && [ -n "$HTOAWAV" ]; then
+	TRACK1=""
+	while IFS= read -r -d '' f; do
+		if [ "$(metaflac --show-tag=CDDB "$f" | cut -d= -f2-)" = "$DISCID" ] &&
+			[[ "$(metaflac --show-tag=TRACKNUMBER "$f" | cut -d= -f2-)" =~ ^0*1$ ]]; then
+			TRACK1="$f"
+			break
+		fi
+	done < <(find "$MUSICDIR" -name '*.flac' -newer "$MARKER" -print0)
+	if [ -n "$TRACK1" ]; then
+		HTOAFILE="$(dirname "$TRACK1")/00 - Hidden Track.flac"
+		TAGS="$WORKDIR/htoa.tags"
+		metaflac --export-tags-to=- "$TRACK1" | grep -viE '^(TITLE|TRACKNUMBER)=' > "$TAGS"
+		printf 'TITLE=Hidden Track\nTRACKNUMBER=0\n' >> "$TAGS"
+		if flac -s -"$FLACLEVEL" -o "$HTOAFILE" "$HTOAWAV" >> "$LOGFILE" 2>&1 &&
+			metaflac --import-tags-from="$TAGS" "$HTOAFILE"; then
+			if metaflac --export-picture-to="$WORKDIR/cover" "$TRACK1" 2>/dev/null; then
+				metaflac --import-picture-from="$WORKDIR/cover" "$HTOAFILE"
+			fi
+			# Put it at the top of the album playlist when that lists bare filenames.
+			for m3u in "$(dirname "$TRACK1")"/*.m3u; do
+				[ -f "$m3u" ] && ! grep -q '/' "$m3u" || continue
+				{ echo "00 - Hidden Track.flac"; cat "$m3u"; } > "$m3u.tmp" && mv "$m3u.tmp" "$m3u"
+			done
+			echo "[INFO] $SOURCEDRIVE: Saved hidden track as $HTOAFILE"
+		else
+			echo "[WARN] $SOURCEDRIVE: encoding the hidden track failed (see $LOGFILE)"
+			rm -f "$HTOAFILE"; HTOAFILE=""
+		fi
+	else
+		echo "[WARN] $SOURCEDRIVE: couldn't find track 1's file to place the hidden track next to; skipping it"
+	fi
+fi
+
 python3 - "$STATUSFILE" "$STATUS" "$RIPRESULT" "$(date -Iseconds)" <<'PYEOF'
 import json, sys
 statusfile, status, code, end = sys.argv[1:5]
@@ -225,7 +318,7 @@ ALBUM="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("ti
 
 if [ "$STATUS" = "complete" ]; then
 	echo "[INFO] $SOURCEDRIVE: Audio CD rip finished ($ALBUM), ejecting"
-	SLACK_MSG="Audio CD rip finished for *${ALBUM}* on \`${SOURCEDRIVE}\`"
+	SLACK_MSG="Audio CD rip finished for *${ALBUM}* on \`${SOURCEDRIVE}\`${HTOAFILE:+ (plus a hidden track before track 1)}"
 	rm -rf "$WORKDIR" "$ABCDECONF"
 else
 	# Leave the work dir in place for inspection; it is cleared on the next rip.
